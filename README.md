@@ -63,7 +63,7 @@ Home, term, and post type archive Parse.ly HTML fragments are cached with `wp_ca
 
 - **Canonical**: Changes that affect `prc_schema_seo_canonical_url` or stored SEO data affect Parse.ly link and `url` fields after cache invalidation or TTL expiry.
 - **Headline**: The Parse.ly `headline` (`parsely-title`) for singular posts is the WordPress post title, not the SEO title (`Parsely_Integration::get_parsely_headline()`). It reads the stored `post_title` without `the_title` filters (no "Private:"/"Protected:" prefix, no curly-quote texturizing), strips tags, decodes entities to plain text, and collapses whitespace; `wp-parsely` escapes on output. A post with an empty title keeps `wp-parsely`'s own headline. The result is cached with the post's Parse.ly metadata and cleared on `save_post`.
-- **Keywords / section**: Built from category, formats, research-teams, and internal markers (`get_parsely_tag_tokens`, `get_parsely_section`); empty section is omitted so `articleSection` is not sent when there is no primary category name.
+- **Keywords / section**: Built from category, formats, research-teams, collection (`collection__{slug}`, when prc-collections registers the taxonomy), and internal markers (`get_parsely_tag_tokens`, `get_parsely_section`); empty section is omitted so `articleSection` is not sent when there is no primary category name.
 - **Troubleshooting**: If Parse.ly tags are missing locally, confirm environment type is `local` (for MU loader), that `wp-parsely` is active, and that the current template is not one where insertion is intentionally disabled (see table above).
 
 ## Single Page Interactivity API Apps

@@ -628,7 +628,7 @@ class Parsely_Integration {
 	}
 
 	/**
-	 * Parsely tag tokens (category/format/team slugs and meta markers) for metadata keywords.
+	 * Parsely tag tokens (category/format/team/collection slugs and meta markers) for metadata keywords.
 	 *
 	 * @param int $post_id Post ID.
 	 * @return string[] Non-empty, 0-indexed list.
@@ -681,7 +681,20 @@ class Parsely_Integration {
 			)
 			: array();
 
-		$all = array_merge( $category_tags, $format_tags, $research_team_tags, $meta_tags );
+		// The collection taxonomy belongs to prc-collections and may not be registered.
+		$collection_tags = array();
+		if ( taxonomy_exists( 'collection' ) ) {
+			$collection_terms = wp_get_post_terms( $parent_id, 'collection' );
+			if ( is_array( $collection_terms ) ) {
+				foreach ( $collection_terms as $collection_term ) {
+					if ( isset( $collection_term->slug ) ) {
+						$collection_tags[] = 'collection__' . $collection_term->slug;
+					}
+				}
+			}
+		}
+
+		$all = array_merge( $category_tags, $format_tags, $research_team_tags, $collection_tags, $meta_tags );
 		$all = array_filter( $all );
 		return array_values( $all );
 	}
