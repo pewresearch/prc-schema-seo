@@ -161,7 +161,14 @@ class Meta_Tags {
 			$actual_params = array_diff( array_keys( $_GET ), $safe_params );
 			if ( ! empty( $actual_params ) ) {
 				$robots['noindex'] = true;
-				$robots['follow']  = true;
+				// Read the raw query string: `$_GET` can hold facets injected for pretty permalinks.
+				wp_parse_str( (string) ( $_SERVER['QUERY_STRING'] ?? '' ), $query_params ); // phpcs:ignore WordPressVIPMinimum.Variables.ServerVariables.UserControlledHeaders, WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- read-only check of param names.
+				if ( preg_grep( '/^ep_(filter|date)_/', array_keys( $query_params ) ) ) {
+					unset( $robots['follow'] );
+					$robots['nofollow'] = true;
+				} else {
+					$robots['follow'] = true;
+				}
 				return $robots;
 			}
 		}
