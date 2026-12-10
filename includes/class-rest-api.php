@@ -72,7 +72,8 @@ class REST_API {
 	 * Get SEO data for REST API.
 	 *
 	 * In `edit` context returns raw stored values (no post-title/content fallbacks).
-	 * In `view` context returns values merged with fallbacks for public display.
+	 * In `view` context returns values merged with fallbacks for public display,
+	 * without the IndexNow and Search Console index status.
 	 *
 	 * @param array            $object    Post object from REST response.
 	 * @param string           $field_name Registered field name.
@@ -92,11 +93,14 @@ class REST_API {
 			$seo_data = $this->seo_metadata->get_seo_data( $post_id );
 		}
 
-		$submitted_at = get_post_meta( $post_id, '_prc_schema_seo_indexnow_submitted_at', true );
-		$seo_data['indexnow_submitted_at'] = $submitted_at ? (int) $submitted_at : null;
+		// Index status is editorial data; view context keeps only the public SEO values.
+		if ( 'edit' === $context && current_user_can( 'edit_post', $post_id ) ) {
+			$submitted_at                      = get_post_meta( $post_id, '_prc_schema_seo_indexnow_submitted_at', true );
+			$seo_data['indexnow_submitted_at'] = $submitted_at ? (int) $submitted_at : null;
 
-		$gsc_data = get_post_meta( $post_id, Search_Console::META_KEY, true );
-		$seo_data['gsc_index_status'] = is_array( $gsc_data ) && ! empty( $gsc_data ) ? $gsc_data : null;
+			$gsc_data                     = get_post_meta( $post_id, Search_Console::META_KEY, true );
+			$seo_data['gsc_index_status'] = is_array( $gsc_data ) && ! empty( $gsc_data ) ? $gsc_data : null;
+		}
 
 		return apply_filters( 'prc_schema_seo_rest_prepare', $seo_data, $post_id );
 	}
@@ -109,7 +113,7 @@ class REST_API {
 	 * @return bool|\WP_Error True on success, WP_Error on failure.
 	 */
 	public function update_seo_data( $value, $object ) {
-		// Check permissions
+		// Check permissions.
 		if ( ! current_user_can( 'edit_post', $object->ID ) ) {
 			return new \WP_Error(
 				'rest_forbidden',
@@ -118,7 +122,7 @@ class REST_API {
 			);
 		}
 
-		// Validate value is array
+		// Validate value is array.
 		if ( ! is_array( $value ) ) {
 			return new \WP_Error(
 				'rest_invalid_param',
@@ -182,27 +186,27 @@ class REST_API {
 	private function validate_seo_data( $data ) {
 		$errors = array();
 
-		// Title length
+		// Title length.
 		if ( isset( $data['title'] ) && mb_strlen( $data['title'] ) > 255 ) {
 			$errors[] = __( 'Title must be 255 characters or less.', 'prc-schema-seo' );
 		}
 
-		// Description length
+		// Description length.
 		if ( isset( $data['description'] ) && mb_strlen( $data['description'] ) > 500 ) {
 			$errors[] = __( 'Description must be 500 characters or less.', 'prc-schema-seo' );
 		}
 
-		// OG title length
+		// OG title length.
 		if ( isset( $data['og_title'] ) && mb_strlen( $data['og_title'] ) > 255 ) {
 			$errors[] = __( 'Open Graph title must be 255 characters or less.', 'prc-schema-seo' );
 		}
 
-		// OG description length
+		// OG description length.
 		if ( isset( $data['og_description'] ) && mb_strlen( $data['og_description'] ) > 500 ) {
 			$errors[] = __( 'Open Graph description must be 500 characters or less.', 'prc-schema-seo' );
 		}
 
-		// OG image attachment ID
+		// OG image attachment ID.
 		if ( isset( $data['og_image'] ) && $data['og_image'] ) {
 			$attachment_id = absint( $data['og_image'] );
 			if ( ! wp_attachment_is_image( $attachment_id ) ) {
@@ -210,7 +214,7 @@ class REST_API {
 			}
 		}
 
-		// Schema type
+		// Schema type.
 		if ( isset( $data['schema_type'] ) ) {
 			$allowed_types = apply_filters(
 				'prc_schema_seo_allowed_schema_types',
@@ -226,7 +230,7 @@ class REST_API {
 			}
 		}
 
-		// Canonical URL
+		// Canonical URL.
 		if ( isset( $data['canonical_url'] ) && ! empty( $data['canonical_url'] ) ) {
 			$url = esc_url_raw( $data['canonical_url'] );
 			if ( empty( $url ) ) {
@@ -253,44 +257,44 @@ class REST_API {
 			'type'        => 'object',
 			'description' => __( 'SEO metadata for the post.', 'prc-schema-seo' ),
 			'properties'  => array(
-				'title'          => array(
+				'title'                 => array(
 					'type'        => array( 'string', 'null' ),
 					'description' => __( 'Custom SEO title.', 'prc-schema-seo' ),
 				),
-				'description'    => array(
+				'description'           => array(
 					'type'        => array( 'string', 'null' ),
 					'description' => __( 'Meta description.', 'prc-schema-seo' ),
 				),
-				'og_title'       => array(
+				'og_title'              => array(
 					'type'        => array( 'string', 'null' ),
 					'description' => __( 'Open Graph title.', 'prc-schema-seo' ),
 				),
-				'og_description' => array(
+				'og_description'        => array(
 					'type'        => array( 'string', 'null' ),
 					'description' => __( 'Open Graph description.', 'prc-schema-seo' ),
 				),
-				'og_image'       => array(
+				'og_image'              => array(
 					'type'        => array( 'integer', 'null' ),
 					'description' => __( 'Open Graph image attachment ID.', 'prc-schema-seo' ),
 				),
-				'schema_type'    => array(
+				'schema_type'           => array(
 					'type'        => 'string',
 					'description' => __( 'Schema.org type.', 'prc-schema-seo' ),
 				),
-				'noindex'        => array(
+				'noindex'               => array(
 					'type'        => 'boolean',
 					'description' => __( 'Prevent search engine indexing.', 'prc-schema-seo' ),
 				),
-				'canonical_url'  => array(
+				'canonical_url'         => array(
 					'type'        => 'string',
 					'description' => __( 'Custom canonical URL.', 'prc-schema-seo' ),
 					'format'      => 'uri',
 				),
-				'primary_terms'  => array(
+				'primary_terms'         => array(
 					'type'        => 'object',
 					'description' => __( 'Primary term IDs per taxonomy.', 'prc-schema-seo' ),
 				),
-				'custom_schema'          => array(
+				'custom_schema'         => array(
 					'type'        => 'object',
 					'description' => __( 'Additional schema.org properties.', 'prc-schema-seo' ),
 				),
@@ -298,11 +302,13 @@ class REST_API {
 					'type'        => array( 'integer', 'null' ),
 					'description' => __( 'Unix timestamp of last IndexNow submission.', 'prc-schema-seo' ),
 					'readOnly'    => true,
+					'context'     => array( 'edit' ),
 				),
-				'gsc_index_status'     => array(
+				'gsc_index_status'      => array(
 					'type'        => array( 'object', 'null' ),
 					'description' => __( 'Google Search Console URL Inspection data.', 'prc-schema-seo' ),
 					'readOnly'    => true,
+					'context'     => array( 'edit' ),
 					'properties'  => array(
 						'verdict'              => array( 'type' => 'string' ),
 						'coverage_state'       => array( 'type' => 'string' ),
