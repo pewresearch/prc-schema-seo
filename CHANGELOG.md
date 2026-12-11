@@ -1,5 +1,14 @@
 # PRC Schema SEO Changelog
 
+## 1.11.4
+
+### Patch Changes
+
+- c4ed0fa: Admin lists, data forms, and settings screens now run on DataViews 22.1, the version that ships with Gutenberg 24.5. Row and bulk actions in admin lists show text labels such as "Edit" and "Move to trash" instead of icons.
+- 28124ae: The SEO, workflow (Watchers, Workflow, Working on), and Copy edit fields on the shared DataViews post lists are now declared once in PHP through the shell's Entity Fields bridge. Renders and value getters come from each plugin's field module. Schema SEO no longer loads a list provider script, and the duplicated SEO and workflow-stage options in the list boot data are gone.
+- Updated dependencies [c4ed0fa]
+    - @prc/components@1.3.5
+
 ## 1.7.0
 
 ### Minor Changes
