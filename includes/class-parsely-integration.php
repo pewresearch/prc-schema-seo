@@ -5,8 +5,8 @@
  * Wires PRC SEO data into the official wp-parsely metadata pipeline via filters.
  * JSON-LD vs repeated meta tags follows the Parse.ly plugin settings in WP Admin.
  *
- * On the front page, term archives, post type archives, and RLS template
- * singular requests, PRC emits its own parsely-* meta tags from wp_head
+ * On the front page, the static posts page (/publications/), term archives,
+ * post type archives, and RLS template singular requests, PRC emits its own parsely-* meta tags from wp_head
  * priority 3 and suppresses wp-parsely's renderer by returning an empty array
  * from the per-request `wp_parsely_metadata` filter. The renderer bails at its
  * `! isset( $metadata['headline'] )` guard, avoiding duplicate
@@ -78,11 +78,12 @@ class Parsely_Integration {
 		$this->loader->add_filter( 'wp_parsely_load_js_tracker', $this, 'filter_wp_parsely_load_js_tracker' );
 		$this->loader->add_filter( 'wp_parsely_tracker_url', $this, 'filter_wp_parsely_tracker_url' );
 
-		// PRC owns parsely-* output on the front page, term archives, and CPT archives.
+		// PRC owns parsely-* output on the front page, posts page, term archives, and CPT archives.
 		// wp-parsely's own renderer is suppressed for these contexts via
 		// filter_wp_parsely_metadata() returning an empty array (see notes there).
 		$this->loader->add_action( 'wp_head', $this, 'output_term_parsely_tags', 3 );
 		$this->loader->add_action( 'wp_head', $this, 'output_home_parsely_tags', 3 );
+		$this->loader->add_action( 'wp_head', $this, 'output_posts_page_parsely_tags', 3 );
 		$this->loader->add_action( 'wp_head', $this, 'output_post_type_archive_parsely_tags', 3 );
 
 		// Invalidate home / CPT-archive Parse.ly fragments when site identity URLs change.
@@ -187,10 +188,22 @@ class Parsely_Integration {
 	}
 
 	/**
+	 * Whether the current request is the singular view of this post.
+	 *
+	 * @param mixed $post Post passed to `wp_parsely_metadata`.
+	 * @return bool
+	 */
+	private function is_singular_view_of( $post ): bool {
+		return $post instanceof \WP_Post
+			&& is_singular()
+			&& get_queried_object_id() === (int) $post->ID;
+	}
+
+	/**
 	 * Map PRC SEO and platform data onto wp-parsely's metadata array.
 	 *
-	 * On contexts where PRC emits its own parsely-* tags (front page, term
-	 * archives, post type archives, RLS template post type), this returns an
+	 * On contexts where PRC emits its own parsely-* tags (front page, posts
+	 * page, term archives, post type archives, RLS template post type), this returns an
 	 * empty array. That causes wp-parsely's Metadata_Renderer::render_metadata_on_head()
 	 * to bail at its `! isset( $metadata['headline'] )` guard, suppressing
 	 * duplicate <meta name="parsely-*"> output regardless of whether the
@@ -216,11 +229,19 @@ class Parsely_Integration {
 			if ( is_front_page() || is_category() || is_tag() || is_tax() || is_post_type_archive() ) {
 				return array();
 			}
+			if ( self::get_posts_page_id() > 0 ) {
+				return array();
+			}
 			if ( is_singular() && defined( 'PRC_RLS_TEMPLATE_POST_TYPE' ) ) {
 				$queried = get_queried_object();
 				if ( $queried instanceof \WP_Post && PRC_RLS_TEMPLATE_POST_TYPE === $queried->post_type ) {
 					return array();
 				}
+			}
+			// On listings (posts page, author, date, search) `$post` is the first
+			// post in the loop, not the page. Keep wp-parsely's page metadata.
+			if ( ! $this->is_singular_view_of( $post ) ) {
+				return $metadata;
 			}
 		}
 
@@ -425,6 +446,43 @@ class Parsely_Integration {
 			wp_cache_set( $cache_key, $html, self::CACHE_GROUP, self::CACHE_TTL );
 		}
 		echo $html; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- Escaped in build_parsely_html.
+	}
+
+	/**
+	 * ID of the static posts page (e.g. /publications/) when it is the current view.
+	 *
+	 * @return int Page ID, or 0 when the request is not the posts page.
+	 */
+	private static function get_posts_page_id(): int {
+		if ( ! is_home() || is_front_page() ) {
+			return 0;
+		}
+		return (int) get_option( 'page_for_posts' );
+	}
+
+	/**
+	 * Output Parsely meta tags for the static posts page (e.g. /publications/).
+	 *
+	 * The link is the page permalink, so paginated and faceted views of the
+	 * listing (`/page/2/`, `?ep_filter_*`) all count toward one Parse.ly page.
+	 *
+	 * @return void
+	 */
+	public function output_posts_page_parsely_tags() {
+		$page_id = self::get_posts_page_id();
+		$page    = $page_id > 0 ? get_post( $page_id ) : null;
+		if ( ! $page instanceof \WP_Post ) {
+			return;
+		}
+
+		$link = get_permalink( $page );
+		$tags = array(
+			'parsely-title' => $this->get_parsely_headline( $page ),
+			'parsely-link'  => is_string( $link ) ? set_url_scheme( $link, 'https' ) : '',
+			'parsely-type'  => 'index',
+		);
+
+		echo $this->build_parsely_html( $tags ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- Escaped in build_parsely_html.
 	}
 
 	/**
