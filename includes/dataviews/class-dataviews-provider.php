@@ -18,6 +18,13 @@ class DataViews_Provider {
 	public const META_KEY = '_prc_seo_data';
 
 	/**
+	 * Script module with the JS parts of the list fields.
+	 */
+	public const FIELD_MODULE = '@prc/schema-seo/admin-dataview-fields';
+
+	private const FIELD_MODULE_PATH = '/build/admin-dataview-fields/index.js';
+
+	/**
 	 * Editable SEO data keys mapped to DataViews field ids.
 	 */
 	public const FIELD_MAP = array(
@@ -34,10 +41,10 @@ class DataViews_Provider {
 	 */
 	public function __construct( $loader ) {
 		$loader->add_filter( 'prc_wp_admin_dataview_shape_row', $this, 'shape_row', 10, 3 );
-		$loader->add_filter( 'prc_wp_admin_dataview_localize', $this, 'localize', 10, 2 );
+		$loader->add_action( 'prc_wp_admin_dataview_register_fields', $this, 'register_fields' );
+		$loader->add_action( 'init', $this, 'register_field_module' );
 		$loader->add_filter( 'prc_wp_admin_dataview_update_field', $this, 'update_field', 10, 5 );
 		$loader->add_filter( 'prc_wp_admin_dataview_query_args', $this, 'query_args', 10, 3 );
-		$loader->add_action( 'admin_enqueue_scripts', $this, 'enqueue_provider_script', 20 );
 	}
 
 	/**
@@ -70,15 +77,15 @@ class DataViews_Provider {
 
 		$primary = $this->get_primary_term( $post->ID, $data );
 
-		$row['seoTitle']          = isset( $data['title'] ) ? (string) $data['title'] : '';
-		$row['seoDescription']    = isset( $data['description'] ) ? (string) $data['description'] : '';
-		$row['noindex']           = ! empty( $data['noindex'] );
-		$row['schemaType']        = isset( $data['schema_type'] ) ? (string) $data['schema_type'] : '';
-		$row['primaryTerm']       = $primary['label'];
-		$row['primaryTermId']     = $primary['id'];
+		$row['seoTitle']            = isset( $data['title'] ) ? (string) $data['title'] : '';
+		$row['seoDescription']      = isset( $data['description'] ) ? (string) $data['description'] : '';
+		$row['noindex']             = ! empty( $data['noindex'] );
+		$row['schemaType']          = isset( $data['schema_type'] ) ? (string) $data['schema_type'] : '';
+		$row['primaryTerm']         = $primary['label'];
+		$row['primaryTermId']       = $primary['id'];
 		$row['primaryTermTaxonomy'] = $primary['taxonomy'];
-		$row['indexNowStatus']    = (string) get_post_meta( $post->ID, '_prc_indexnow_status', true );
-		$row['googleIndexStatus'] = (string) get_post_meta( $post->ID, '_prc_gsc_index_status', true );
+		$row['indexNowStatus']      = (string) get_post_meta( $post->ID, '_prc_indexnow_status', true );
+		$row['googleIndexStatus']   = (string) get_post_meta( $post->ID, '_prc_gsc_index_status', true );
 
 		return $row;
 	}
@@ -115,41 +122,107 @@ class DataViews_Provider {
 	}
 
 	/**
-	 * Localize schema + primary-term options for the list app.
+	 * Declare the SEO list fields on every post type with SEO support.
 	 *
-	 * @param array  $localize Localized data.
-	 * @param string $post_type Post type.
-	 * @return array
+	 * @hook prc_wp_admin_dataview_register_fields
+	 *
+	 * @param object $fields Entity Fields bridge.
 	 */
-	public function localize( $localize, $post_type ) {
-		if ( ! $this->supports( (string) $post_type ) ) {
-			return $localize;
-		}
-
-		$taxonomy = 'category';
+	public function register_fields( $fields ): void {
 		$supported = Primary_Term::get_supported_taxonomies();
-		if ( ! empty( $supported[0] ) ) {
-			$taxonomy = (string) $supported[0];
-		}
+		$taxonomy  = ! empty( $supported[0] ) ? (string) $supported[0] : 'category';
 
-		$localize['seo'] = array(
-			'enabled'              => true,
-			'schemaTypeOptions'    => $this->get_schema_type_options(),
-			'primaryTermTaxonomy'  => $taxonomy,
-			'primaryTermOptions'   => $this->get_primary_term_options( $taxonomy ),
-			'noindexFilterOptions' => array(
-				array(
-					'value' => 'indexed',
-					'label' => __( 'Indexed', 'prc-schema-seo' ),
+		// Block editor screens read the registry only for module ids, so skip
+		// the full term query there.
+		$screen        = function_exists( 'get_current_screen' ) ? get_current_screen() : null;
+		$term_elements = $screen && $screen->is_block_editor() ? array() : $this->get_primary_term_options( $taxonomy );
+
+		$defs = array(
+			array(
+				'id'            => 'seoTitle',
+				'type'          => 'text',
+				'label'         => __( 'SEO Title', 'prc-schema-seo' ),
+				'enableSorting' => false,
+			),
+			array(
+				'id'            => 'seoDescription',
+				'type'          => 'text',
+				'label'         => __( 'Meta Description', 'prc-schema-seo' ),
+				'enableSorting' => false,
+				'Edit'          => array(
+					'control' => 'textarea',
+					'rows'    => 4,
 				),
-				array(
-					'value' => 'noindexed',
-					'label' => __( 'Not Indexed', 'prc-schema-seo' ),
+			),
+			array(
+				'id'            => 'noindex',
+				'type'          => 'text',
+				'label'         => __( 'Is Indexed', 'prc-schema-seo' ),
+				'elements'      => array(
+					array(
+						'value' => 'indexed',
+						'label' => __( 'Indexed', 'prc-schema-seo' ),
+					),
+					array(
+						'value' => 'noindexed',
+						'label' => __( 'Not Indexed', 'prc-schema-seo' ),
+					),
 				),
+				'filterBy'      => array( 'operators' => array( 'isAny' ) ),
+				'enableSorting' => false,
+			),
+			array(
+				'id'            => 'schemaType',
+				'type'          => 'text',
+				'label'         => __( 'Schema Type', 'prc-schema-seo' ),
+				'elements'      => $this->get_schema_type_options(),
+				'filterBy'      => array( 'operators' => array( 'isAny' ) ),
+				'enableSorting' => false,
+			),
+			array(
+				'id'            => 'primaryTerm',
+				'type'          => 'text',
+				'label'         => __( 'Primary Term', 'prc-schema-seo' ),
+				'elements'      => $term_elements,
+				'filterBy'      => array( 'operators' => array( 'isAny' ) ),
+				'enableSorting' => false,
+			),
+			array(
+				'id'            => 'indexNowStatus',
+				'label'         => __( 'IndexNow', 'prc-schema-seo' ),
+				'readOnly'      => true,
+				'enableSorting' => false,
+			),
+			array(
+				'id'            => 'googleIndexStatus',
+				'label'         => __( 'Google Index', 'prc-schema-seo' ),
+				'readOnly'      => true,
+				'enableSorting' => false,
 			),
 		);
 
-		return $localize;
+		foreach ( get_post_types_by_support( 'prc-schema-seo' ) as $post_type ) {
+			$fields->register( 'prc-schema-seo', (string) $post_type, $defs, self::FIELD_MODULE );
+		}
+	}
+
+	/**
+	 * Register the script module with the JS parts of the list fields.
+	 *
+	 * @hook init
+	 */
+	public function register_field_module(): void {
+		$path = PRC_SCHEMA_SEO_DIR . self::FIELD_MODULE_PATH;
+		if ( ! file_exists( $path ) ) {
+			return;
+		}
+
+		wp_register_script_module(
+			self::FIELD_MODULE,
+			plugins_url( self::FIELD_MODULE_PATH, PRC_SCHEMA_SEO_FILE ),
+			array(),
+			(string) filemtime( $path )
+		);
 	}
 
 	/**
@@ -457,30 +530,5 @@ class DataViews_Provider {
 		if ( class_exists( Metadata::class ) && class_exists( Loader::class ) ) {
 			( new Metadata( new Loader() ) )->clear_cache( $post_id );
 		}
-	}
-
-	/**
-	 * Enqueue the JS field provider on DataViews list screens.
-	 *
-	 * @param string $hook_suffix Admin hook.
-	 */
-	public function enqueue_provider_script( $hook_suffix ): void {
-		if ( ! wp_script_is( 'prc-wp-admin-dataview', 'enqueued' ) ) {
-			return;
-		}
-
-		$asset_file = PRC_SCHEMA_SEO_DIR . '/build/admin-dataview/index.asset.php';
-		if ( ! file_exists( $asset_file ) ) {
-			return;
-		}
-		$asset = include $asset_file;
-
-		wp_enqueue_script(
-			'prc-schema-seo-admin-dataview',
-			plugins_url( 'build/admin-dataview/index.js', PRC_SCHEMA_SEO_FILE ),
-			array_merge( $asset['dependencies'], array( 'prc-wp-admin-dataview' ) ),
-			$asset['version'],
-			true
-		);
 	}
 }
