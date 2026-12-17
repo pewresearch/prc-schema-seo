@@ -158,7 +158,7 @@ class Reading_Score {
 			$post_id = absint( $input['post_id'] );
 			$post    = get_post( $post_id );
 
-			if ( ! $post ) {
+			if ( ! $post || ! $this->current_user_can_analyze_post( $post ) ) {
 				return array(
 					'error'          => 'Post not found.',
 					'reading_ease'   => 0.0,
@@ -188,11 +188,35 @@ class Reading_Score {
 			);
 		}
 
-		$result               = $this->calculate( $raw_text );
+		$result = $this->calculate( $raw_text );
 		// Ability surface: report Gutenberg document word count; keep FK internals for Ease/Grade.
 		$result['word_count'] = $this->count_document_words( $raw_text );
 		$result['error']      = '';
 		return $result;
+	}
+
+	/**
+	 * Whether the current user may see readability metrics for a post.
+	 *
+	 * Site-wide edit_posts is not enough: the caller must be able to edit this
+	 * post, or read it without a password. Revisions (and autosaves) require
+	 * edit access to their parent. Checks use the already-loaded object's IDs so
+	 * the content that is scored is the content that was authorized.
+	 *
+	 * @param object $post WP_Post loaded once by execute().
+	 * @return bool
+	 */
+	private function current_user_can_analyze_post( object $post ): bool {
+		if ( 'revision' === $post->post_type ) {
+			$parent_id = (int) $post->post_parent;
+			return $parent_id > 0 && current_user_can( 'edit_post', $parent_id );
+		}
+
+		if ( current_user_can( 'edit_post', $post->ID ) ) {
+			return true;
+		}
+
+		return current_user_can( 'read_post', $post->ID ) && ! post_password_required( $post );
 	}
 
 	/**
@@ -269,7 +293,7 @@ class Reading_Score {
 		$words      = preg_split( '/\s+/u', $text, -1, PREG_SPLIT_NO_EMPTY );
 		$word_count = count( $words );
 
-		if ( $word_count === 0 ) {
+		if ( 0 === $word_count ) {
 			return $this->empty_result();
 		}
 
