@@ -1,5 +1,11 @@
 # PRC Schema SEO Changelog
 
+## 1.11.5
+
+### Patch Changes
+
+- 1897d43: The Analyze Reading Level ability now returns scores only for posts the caller can edit, or can read without a password. Drafts, private posts, revisions, and password-protected posts of other authors return "Post not found."
+
 ## 1.11.4
 
 ### Patch Changes
